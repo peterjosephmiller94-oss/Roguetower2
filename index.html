@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RogueTower — Roguelike Tower Defense</title>
+  <style>
+    :root{
+      --bg:#0b1020; --panel:#131a33; --ink:#cfe3ff; --muted:#8aa2c9;
+      --accent:#66e1ff; --accent2:#7cf7b7; --danger:#ff6b6b; --gold:#ffd164;
+    }
+    html,body{height:100%;margin:0;background:radial-gradient(1200px 800px at 70% -10%, #1a254f, #0b1020) fixed;color:var(--ink);font-family:system-ui,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
+    #wrap{display:grid;grid-template-columns:1fr 360px;gap:12px;padding:12px;box-sizing:border-box;height:100%;}
+    #right{display:flex;flex-direction:column;gap:12px}
+    .card{background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.02));
+          border:1px solid rgba(255,255,255,.08);border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.35);}
+    #hud{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:10px 12px;align-items:center}
+    #hud .pill{background:rgba(255,255,255,.06);padding:8px 10px;border-radius:12px;text-align:center}
+    #log{flex:1;overflow:auto;padding:10px 12px;font-size:13px}
+    #shop{padding:10px 12px}
+    #shop h3{margin:6px 0 8px 0}
+    #shop .btn{display:flex;justify-content:space-between;align-items:center;width:100%;gap:8px;margin:6px 0;padding:10px;border-radius:12px;border:1px solid rgba(255,255,255,.1);background:#141c38;color:var(--ink);cursor:pointer}
+    #shop .btn:hover{background:#1a2347}
+    #shop small{color:var(--muted)}
+    #footer{padding:10px 12px;display:flex;gap:8px}
+    button.primary{background:linear-gradient(180deg,#2b66ff,#184dff);border:none;color:white;padding:10px 12px;border-radius:12px;cursor:pointer}
+    button.secondary{background:#1b244a;border:1px solid rgba(255,255,255,.12);color:var(--ink);padding:10px 12px;border-radius:12px;cursor:pointer}
+    #canvasWrap{position:relative}
+    #game{display:block;width:100%;height:100%;border-radius:14px;overflow:hidden}
+    #overlay{position:absolute;inset:0;pointer-events:none}
+    .toast{position:absolute;left:50%;transform:translate(-50%,0);bottom:10px;background:#1c254d;padding:8px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.1);font-size:12px}
+
+    /* Modal */
+    .modal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(3,6,12,.72);backdrop-filter:blur(4px);z-index:10}
+    .modal.open{display:flex}
+    .modal .panel{width:min(960px,94vw);background:linear-gradient(180deg,#131a33,#0f1530);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:16px}
+    .choices{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:8px}
+    .choice{padding:12px;border-radius:12px;background:#151c3a;border:1px solid rgba(255,255,255,.12);cursor:pointer}
+    .choice:hover{outline:2px solid var(--accent)}
+    .row{display:flex;gap:10px;align-items:center;justify-content:space-between}
+    .tag{font-size:11px;color:#000;background:var(--accent2);padding:2px 8px;border-radius:999px}
+
+    /* Tooltip */
+    .tip{position:fixed;pointer-events:none;z-index:15;background:#0f1530;border:1px solid rgba(255,255,255,.14);padding:8px 10px;border-radius:10px;font-size:12px;max-width:260px;display:none}
+
+    a.link{color:var(--accent)}
+  </style>
+</head>
+<body>
+  <div id="wrap">
+    <div id="canvasWrap" class="card">
+      <canvas id="game" width="960" height="600"></canvas>
+      <canvas id="overlay" width="960" height="600"></canvas>
+    </div>
+    <div id="right">
+      <div id="hud" class="card">
+        <div class="pill" title="Gold"><b>Gold</b><div id="gold">0</div></div>
+        <div class="pill" title="Lives"><b>Lives</b><div id="lives">20</div></div>
+        <div class="pill" title="Wave"><b>Wave</b><div id="wave">1</div></div>
+      </div>
+      <div id="shop" class="card">
+        <h3>Build Towers</h3>
+        <button class="btn" data-tower="Arrow"><div><b>Arrow Tower</b><div><small>DPS, cheap. Range 3. AS 1.0s</small></div></div><div><b id="cost-Arrow">50</b> 🪙</div></button>
+        <button class="btn" data-tower="Frost"><div><b>Frost Tower</b><div><small>Slows enemies. Range 2.5</small></div></div><div><b id="cost-Frost">70</b> 🪙</div></button>
+        <button class="btn" data-tower="Cannon"><div><b>Cannon</b><div><small>AOE splash. Range 2.2</small></div></div><div><b id="cost-Cannon">90</b> 🪙</div></button>
+        <button class="btn" data-tower="Tesla"><div><b>Tesla Coil</b><div><small>Chains 3 targets</small></div></div><div><b id="cost-Tesla">120</b> 🪙</div></button>
+        <hr style="border-color:rgba(255,255,255,.1)">
+        <h3>Selected</h3>
+        <div id="sel">None</div>
+      </div>
+      <div id="log" class="card"></div>
+      <div id="footer" class="card">
+        <button id="startBtn" class="primary">▶ Start / Next Wave</button>
+        <button id="sellBtn" class="secondary" title="Refund 70% of cost">Sell (S)</button>
+        <button id="helpBtn" class="secondary">Help / Keys</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Upgrade / Relic modal -->
+  <div id="modal" class="modal">
+    <div class="panel">
+      <div class="row"><h2>Choose 1 reward</h2><div class="tag" id="rewardTag">Wave</div></div>
+      <p id="rewardLead">Pick an upgrade or relic to empower your run.</p>
+      <div class="choices" id="choices"></div>
+    </div>
+  </div>
+
+  <div class="tip" id="tip"></div>
+
+  <script>
+  // ===== Utility =====
+  const rand = (a,b)=>Math.random()*(b-a)+a;
+  const randi = (a,b)=>Math.floor(rand(a,b));
+  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+  const choice = arr => arr[randi(0,arr.length)];
+  const seedRand = (s)=>{ // xorshift32
+    let x = s|0 || 123456789;
+    return ()=>{x^=x<<13; x^=x>>>17; x^=x<<5; return (x>>>0)/4294967296}
+  }
+
+  // ===== Game State =====
+  const S = {
+    gridW: 24, gridH: 15, cell: 40,
+    gold: 100, lives: 20, wave: 0, running:false,
+    towers:[], bullets:[], enemies:[], effects:[],
+    path:[], pathSet:new Set(), rng: seedRand(Date.now()),
+    relics: {}, upgrades: {}, selection: null, buildMode: null,
+    costs: {Arrow:50, Frost:70, Cannon:90, Tesla:120},
+    sellMode:false,
+  };
+
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const ov = document.getElementById('overlay');
+  const octx = ov.getContext('2d');
+  const hud = {gold:document.getElementById('gold'), lives:document.getElementById('lives'), wave:document.getElementById('wave')};
+  const logEl = document.getElementById('log');
+  const modal = document.getElementById('modal');
+  const choices = document.getElementById('choices');
+  const tip = document.getElementById('tip');
+
+  function log(msg){
+    const time = new Date().toLocaleTimeString();
+    logEl.innerHTML = `<div><small style="color:var(--muted)">${time}</small> — ${msg}</div>` + logEl.innerHTML;
+  }
+
+  function updateHUD(){
+    hud.gold.textContent = Math.floor(S.gold);
+    hud.lives.textContent = S.lives;
+    hud.wave.textContent = S.wave;
+    for(const k in S.costs){
+      const el = document.getElementById('cost-'+k);
+      if(el) el.textContent = S.costs[k];
+    }
+  }
+
+  // ===== Map Generation (single path left->right) =====
+  function genPath(){
+    S.path = []; S.pathSet.clear();
+    let y = randi(2, S.gridH-2);
+    let x = 0; S.path.push([x,y]);
+    while(x < S.gridW-1){
+      const dirs = [];
+      if(y>1) dirs.push([0,-1]);
+      if(y<S.gridH-2) dirs.push([0,1]);
+      dirs.push([1,0]);
+      const [dx,dy] = choice(dirs);
+      x = clamp(x+dx,0,S.gridW-1);
+      y = clamp(y+dy,1,S.gridH-2);
+      if(S.path.length===0 || S.path[S.path.length-1][0]!==x || S.path[S.path.length-1][1]!==y){
+        S.path.push([x,y]);
+      }
+    }
+    S.path.forEach(p=>S.pathSet.add(p[0]+","+p[1]));
+  }
+
+  // ===== Towers =====
+  const TEMPLATES = {
+    Arrow: {range:3, as:1.0, dmg:18, pierce:1, color:'#8bd1ff'},
+    Frost: {range:2.5, as:1.2, dmg:8, slow:0.45, slowTime:1.8, color:'#9ae6ff'},
+    Cannon:{range:2.2, as:1.4, dmg:28, splash:1.1, color:'#ffd28a'},
+    Tesla: {range:2.4, as:1.1, dmg:14, chain:3, color:'#a3ffb8'}
+  };
+
+  function addTower(kind,gx,gy){
+    if(S.pathSet.has(gx+","+gy)) return false;
+    const cost = S.costs[kind]||9999;
+    if(S.gold < cost) return false;
+    S.gold -= cost;
+    const t = {kind,gx,gy, cd:0, ...structuredClone(TEMPLATES[kind])};
+    // apply relics/upgrades on build
+    if(S.relics['Longbow']) t.range*=1.2;
+    if(S.relics['Gilded Foundry']) S.gold += 5;
+    if(S.upgrades['Global Range']) t.range*=1.08;
+    S.towers.push(t);
+    log(`Built <b>${kind}</b> at ${gx},${gy}`);
+    return true;
+  }
+
+  // ===== Enemies =====
+  const ENEMY_TYPES=[
+    {name:'Creep', hp:80, spd:1.0, reward:6},
+    {name:'Runner', hp:60, spd:1.6, reward:5},
+    {name:'Tank', hp:220, spd:0.8, reward:10},
+    {name:'Swarm', hp:35, spd:1.2, reward:3},
+    {name:'Healer', hp:120, spd:1.0, reward:8, healer:true},
+  ];
+
+  function spawnWave(){
+    S.wave++;
+    const n = 14 + Math.ceil(S.wave*2.2);
+    const packs = [];
+    for(let i=0;i<n;i++) packs.push(choice(ENEMY_TYPES));
+    // add a mini-boss every 5 waves
+    if(S.wave%5===0){ packs.push({name:'MiniBoss', hp: 800+S.wave*60, spd:0.9, reward:40, boss:true}); }
+    let delay=0;
+    for(const p of packs){
+      const e = makeEnemy(p);
+      e.spawnAt = performance.now()+delay;
+      delay += 350 + randi(0,250);
+      S.enemies.push(e);
+    }
+    S.running = true;
+    log(`<b>Wave ${S.wave}</b> begins!`);
+  }
+
+  function makeEnemy(t){
+    const hpScale = 1 + (S.wave-1)*0.18;
+    const spdScale= 1 + (S.wave-1)*0.02;
+    const e = {
+      ...t, hp: t.hp*hpScale, maxhp:t.hp*hpScale, spd:t.spd*spdScale,
+      x: S.path[0][0]+0.5, y: S.path[0][1]+0.5, i:0, slow:0, burn:0, burnDmg:0, shield:0,
+      alive:true, t:0
+    };
+    // some relic interactions
+    if(S.relics['Thick Hide']) e.maxhp*=1.08, e.hp*=1.08;
+    return e;
+  }
+
+  // ===== Bullets / Combat =====
+  function dist(a,b,c,d){return Math.hypot(a-c,b-d)}
+
+  function stepTowers(dt){
+    for(const t of S.towers){
+      t.cd -= dt; if(t.cd>0) continue;
+      // acquire target
+      let best=null, bestScore=-1;
+      for(const e of S.enemies){
+        if(!e.alive || e.spawnAt>timeNow) continue;
+        const d = dist(t.gx+0.5,t.gy+0.5,e.x,e.y);
+        if(d <= t.range){
+          const score = e.i + d*0.01; // prioritize progress
+          if(score>bestScore){bestScore=score; best=e}
+        }
+      }
+      if(!best) continue;
+      fire(t,best);
+      const as = t.as * (S.upgrades['Global AS']?0.9:1);
+      t.cd = as* (S.relics['Clockwork Spring']?0.9:1);
+    }
+  }
+
+  function fire(t,e){
+    const b={
+      x:t.gx+0.5,y:t.gy+0.5, tx:e, spd:7, dmg:t.dmg*(S.upgrades['Global Damage']?1.1:1)*(S.relics['Sharpened Tips']?1.15:1),
+      pierce:t.pierce||1, splash:t.splash||0, slow:t.slow||0, slowTime:t.slowTime||0, chain:t.chain||0, color:TEMPLATES[t.kind].color
+    };
+    S.bullets.push(b);
+  }
+
+  function stepBullets(dt){
+    for(const b of S.bullets){
+      if(!b.tx || !b.tx.alive){b.pierce=0; continue}
+      const dx=b.tx.x-b.x, dy=b.tx.y-b.y; const d=Math.hypot(dx,dy)||1; const step=b.spd*dt;
+      if(step>=d){
+        hit(b,b.tx);
+        if(b.chain){
+          // pick a new target nearby
+          let candidates = S.enemies.filter(e=>e.alive && e!==b.tx && dist(b.tx.x,b.tx.y,e.x,e.y)<=1.7);
+          if(candidates.length){b.tx=choice(candidates); b.chain--;}
+        }
+        if(b.pierce<=0){b.pierce=0;}
+      } else { b.x += dx/d*step; b.y += dy/d*step; }
+    }
+    // remove dead bullets
+    S.bullets = S.bullets.filter(b=>b.pierce>0 || b.chain>0);
+  }
+
+  function hit(b,e){
+    let dmg=b.dmg;
+    if(S.relics['Elemental Surge'] && (b.slow||b.splash||b.chain)) dmg*=1.15;
+    e.hp -= dmg; b.pierce--;
+    if(b.slow){ e.slow = Math.max(e.slow, b.slow); e.slowT = (e.slowT||0) + b.slowTime; }
+    if(b.splash){
+      for(const o of S.enemies){
+        if(o===e||!o.alive) continue;
+        if(dist(e.x,e.y,o.x,o.y)<=b.splash){ o.hp -= dmg*0.6; }
+      }
+    }
+    if(!e.alive) return;
+    if(e.hp<=0){ kill(e); }
+  }
+
+  function kill(e){
+    e.alive=false; S.gold += e.reward*(S.relics['Golden Idol']?1.15:1);
+    // on-death effects
+    if(S.relics['Explosive Demise']){
+      for(const o of S.enemies){ if(o.alive && dist(e.x,e.y,o.x,o.y)<=1.2) o.hp -= 25; }
+    }
+  }
+
+  function stepEnemies(dt){
+    // healer pulse
+    const healers = S.enemies.filter(e=>e.alive && e.healer && e.spawnAt<=timeNow);
+    if(healers.length){
+      for(const h of healers){
+        h.t = (h.t||0)+dt; if(h.t>2.2){ h.t=0; for(const o of S.enemies){ if(o.alive && dist(h.x,h.y,o.x,o.y)<=2) o.hp = Math.min(o.maxhp,o.hp+18); } }
+      }
+    }
+
+    for(const e of S.enemies){
+      if(!e.alive|| e.spawnAt>timeNow) continue;
+      if(e.hp<=0){ e.alive=false; continue; }
+      // debuffs decay
+      if(e.slow){ e.slowT-=dt; if(e.slowT<=0){e.slow=0; e.slowT=0;} }
+      const spd = e.spd * (1 - (e.slow||0));
+      const next = S.path[e.i+1];
+      if(!next){ // reached end
+        e.alive=false; S.lives -= 1; if(S.lives<=0) gameOver();
+        continue;
+      }
+      const tx=next[0]+0.5, ty=next[1]+0.5;
+      const dx=tx-e.x, dy=ty-e.y; const d=Math.hypot(dx,dy)||1;
+      const step= dt* (S.relics['Stampede']?spd*1.05:spd);
+      if(step>=d){ e.x=tx; e.y=ty; e.i++; }
+      else { e.x += dx/d*step; e.y += dy/d*step; }
+    }
+
+    // wave end?
+    if(S.running){
+      const remaining = S.enemies.filter(e=>e.alive || e.spawnAt>timeNow);
+      if(remaining.length===0){
+        S.running=false; rewardPhase();
+      }
+    }
+  }
+
+  // ===== Rewards (Upgrades & Relics) =====
+  const REWARDS = {
+    upgrades:[
+      {name:'Global Damage', kind:'upgrade', desc:'+10% damage to all towers.'},
+      {name:'Global AS', kind:'upgrade', desc:'-10% attack cooldown for all towers.'},
+      {name:'Global Range', kind:'upgrade', desc:'+8% range to all towers.'},
+      {name:'Starting Gold', kind:'upgrade', desc:'Gain +60 gold immediately.'},
+      {name:'Salvager', kind:'upgrade', desc:'Selling refunds 85% (was 70%).'},
+    ],
+    relics:[
+      {name:'Golden Idol', kind:'relic', desc:'+15% gold from kills.'},
+      {name:'Clockwork Spring', kind:'relic', desc:'Towers fire 10% faster.'},
+      {name:'Sharpened Tips', kind:'relic', desc:'Projectiles deal 15% more damage.'},
+      {name:'Gilded Foundry', kind:'relic', desc:'Gain +5 gold each time you build a tower.'},
+      {name:'Explosive Demise', kind:'relic', desc:'Enemies explode for 25 damage on death (small radius).'},
+      {name:'Longbow', kind:'relic', desc:'New towers start with +20% range.'},
+      {name:'Elemental Surge', kind:'relic', desc:'+15% damage if projectile has special effect.'},
+      {name:'Thick Hide', kind:'relic', desc:'Enemies gain +8% HP (but +10% gold reward).'},
+      {name:'Stampede', kind:'relic', desc:'Enemies move 5% faster (for +15% wave reward).'},
+    ]
+  };
+
+  function rewardPhase(){
+    showModal('Wave', 'Pick an upgrade or relic to empower your run.', 3);
+  }
+
+  function showModal(tag, lead, n){
+    document.getElementById('rewardTag').textContent = tag;
+    document.getElementById('rewardLead').textContent = lead;
+    choices.innerHTML='';
+    const pool = [...REWARDS.upgrades, ...REWARDS.relics];
+    const picks = [];
+    while(picks.length<n){
+      const c = choice(pool);
+      if(!picks.includes(c)) picks.push(c);
+    }
+    for(const p of picks){
+      const div = document.createElement('div');
+      div.className='choice';
+      div.innerHTML = `<div class="row"><b>${p.name}</b><span class="tag">${p.kind}</span></div><div style="color:var(--muted);font-size:13px;margin-top:6px">${p.desc}</div>`;
+      div.onclick=()=>{ applyReward(p); modal.classList.remove('open'); };
+      choices.appendChild(div);
+    }
+    modal.classList.add('open');
+  }
+
+  function applyReward(r){
+    if(r.kind==='upgrade'){
+      S.upgrades[r.name]= (S.upgrades[r.name]||0)+1;
+      if(r.name==='Starting Gold') S.gold+=60;
+      if(r.name==='Salvager'){} // handled on sell
+    } else {
+      S.relics[r.name]=true;
+    }
+    log(`<b>Reward:</b> ${r.name}`);
+    updateHUD();
+  }
+
+  // ===== Input =====
+  const rect = ()=>canvas.getBoundingClientRect();
+  let mouse={x:0,y:0,gx:0,gy:0}
+  canvas.addEventListener('mousemove',e=>{
+    const r = rect();
+    mouse.x = (e.clientX - r.left)/r.width * canvas.width;
+    mouse.y = (e.clientY - r.top)/r.height * canvas.height;
+    mouse.gx = Math.floor(mouse.x/S.cell);
+    mouse.gy = Math.floor(mouse.y/S.cell);
+  });
+
+  canvas.addEventListener('click', e=>{
+    if(S.sellMode){ sellAt(mouse.gx,mouse.gy); return; }
+    if(!S.buildMode){ toast('Select a tower from the right.'); return; }
+    const placed = addTower(S.buildMode, mouse.gx, mouse.gy);
+    if(!placed) toast('Can\\'t build here / not enough gold.');
+    updateHUD();
+  });
+
+  function sellAt(gx,gy){
+    const i = S.towers.findIndex(t=>t.gx===gx && t.gy===gy);
+    if(i>=0){
+      const t=S.towers[i];
+      const base = S.costs[t.kind]||0;
+      const refund = base * (S.upgrades['Salvager']?0.85:0.7);
+      S.gold += refund;
+      S.towers.splice(i,1);
+      log(`Sold ${t.kind} for ${Math.round(refund)} gold.`);
+      updateHUD();
+    }
+  }
+
+  document.getElementById('startBtn').onclick=()=>{
+    if(S.running) return;
+    spawnWave(); updateHUD();
+  }
+
+  document.getElementById('sellBtn').onclick=()=>{
+    S.sellMode = !S.sellMode; toast(S.sellMode?'Sell mode: ON (click a tower)':'Sell mode: OFF');
+  }
+
+  document.getElementById('helpBtn').onclick=()=>{
+    showModal('Help', 'Keys: [1-4] select tower, [S] sell mode, [N] next wave. Hover grid to preview range.', 0);
+  }
+
+  // Tower select buttons
+  document.querySelectorAll('#shop .btn').forEach(btn=>{
+    btn.addEventListener('click',()=>{
+      S.buildMode = btn.dataset.tower; document.getElementById('sel').textContent=S.buildMode;
+    })
+  });
+
+  window.addEventListener('keydown',e=>{
+    if(e.key==='1') selectTower('Arrow');
+    if(e.key==='2') selectTower('Frost');
+    if(e.key==='3') selectTower('Cannon');
+    if(e.key==='4') selectTower('Tesla');
+    if(e.key==='s' || e.key==='S') {S.sellMode=!S.sellMode; toast('Sell mode: '+(S.sellMode?'ON':'OFF'));}
+    if(e.key==='n' || e.key==='N') { if(!S.running) spawnWave(); }
+  });
+  function selectTower(k){ S.buildMode=k; document.getElementById('sel').textContent=k; }
+
+  function toast(txt){
+    const d=document.createElement('div'); d.className='toast'; d.textContent=txt; document.body.appendChild(d);
+    setTimeout(()=>d.remove(),1300);
+  }
+
+  // ===== Draw =====
+  function draw(){
+    // board
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    const w=S.gridW, h=S.gridH, c=S.cell;
+    // terrain
+    for(let y=0;y<h;y++) for(let x=0;x<w;x++){
+      const onPath = S.pathSet.has(x+","+y);
+      ctx.fillStyle = onPath? '#2c3a57' : ((x+y)%2? '#182142':'#1a2448');
+      ctx.fillRect(x*c,y*c,c,c);
+      if(onPath){ ctx.strokeStyle='rgba(255,255,255,.08)'; ctx.strokeRect(x*c+0.5,y*c+0.5,c-1,c-1); }
+    }
+
+    // bullets
+    for(const b of S.bullets){
+      ctx.beginPath(); ctx.fillStyle=b.color; ctx.arc(b.x*c,b.y*c,3.5,0,Math.PI*2); ctx.fill();
+    }
+
+    // towers
+    for(const t of S.towers){
+      ctx.fillStyle = '#3b4d8a';
+      ctx.fillRect(t.gx*c+6,t.gy*c+6,c-12,c-12);
+      ctx.fillStyle = TEMPLATES[t.kind].color; ctx.fillRect(t.gx*c+12,t.gy*c+12,c-24,c-24);
+    }
+
+    // enemies
+    for(const e of S.enemies){
+      if(!e.alive || e.spawnAt>timeNow) continue;
+      const x=e.x*c, y=e.y*c;
+      ctx.fillStyle = e.boss? '#ff9f6e' : '#a9c4ff';
+      ctx.beginPath(); ctx.arc(x,y,10,0,Math.PI*2); ctx.fill();
+      // hp bar
+      const w=22, hpRatio=clamp(e.hp/e.maxhp,0,1);
+      ctx.fillStyle='#0008'; ctx.fillRect(x-w/2,y-16,w,4);
+      ctx.fillStyle= hpRatio>0.5?'#7cf7b7':(hpRatio>0.25?'#ffd164':'#ff6b6b');
+      ctx.fillRect(x-w/2,y-16,w*hpRatio,4);
+    }
+
+    // overlay range preview + cursor
+    octx.clearRect(0,0,ov.width,ov.height);
+    if(S.buildMode && !S.sellMode){
+      const r = (TEMPLATES[S.buildMode].range||2)*S.cell;
+      octx.beginPath(); octx.strokeStyle='rgba(124,247,183,.45)'; octx.lineWidth=2;
+      octx.arc((mouse.gx+0.5)*S.cell,(mouse.gy+0.5)*S.cell,r,0,Math.PI*2); octx.stroke();
+    }
+    if(S.sellMode){
+      octx.strokeStyle='rgba(255,107,107,.6)'; octx.lineWidth=2; octx.strokeRect(mouse.gx*S.cell+2,mouse.gy*S.cell+2,S.cell-4,S.cell-4)
+    }
+  }
+
+  // ===== Game Loop =====
+  let last=performance.now();
+  let timeNow=performance.now();
+  function loop(){
+    const now=performance.now();
+    const dt = Math.min(0.033, (now-last)/1000);
+    timeNow = now;
+    stepEnemies(dt);
+    stepTowers(dt);
+    stepBullets(dt);
+    draw();
+    updateHUD();
+    requestAnimationFrame(loop);
+  }
+
+  function reset(){
+    S.gold=100; S.lives=20; S.wave=0; S.towers=[]; S.bullets=[]; S.enemies=[]; S.relics={}; S.upgrades={}; S.running=false; S.sellMode=false; S.buildMode=null; genPath(); updateHUD();
+    log('<b>New run</b>. Place towers and start the first wave!');
+  }
+
+  function gameOver(){
+    S.running=false;
+    showModal('Defeat', 'Your run ended on wave '+S.wave+'. Choose a boon for a fresh start.', 3);
+    // On next selection, reset as a new run with the chosen boon applied automatically
+    const origApply = applyReward;
+    applyReward = (r)=>{ origApply(r); modal.classList.remove('open'); reset(); };
+    log('<b>Defeat.</b> Run ended.');
+  }
+
+  // init
+  genPath();
+  reset();
+  loop();
+  </script>
+</body>
+</html>
